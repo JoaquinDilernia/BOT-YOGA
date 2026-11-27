@@ -347,6 +347,8 @@
   .decision, .question { display: flex; flex-direction: column; gap: 4px; margin-bottom: var(--sp-3); }
   .decision-head { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-2); }
   .detail { font-size: var(--fs-s); color: var(--c-text); }
+  .detail p { margin: 0; }
+  .detail ul { margin: 4px 0 0; padding-left: 18px; }
   .decision-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: var(--sp-2); }
   .quick { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
   .answer { display: flex; gap: 6px; margin-top: var(--sp-2); }
@@ -428,8 +430,8 @@
   .media-actions label.btn { cursor: pointer; }
   .media-actions label.btn.disabled { opacity: 0.5; pointer-events: none; }
   .warn-text { color: var(--c-warn); font-size: var(--fs-xs); }
-  .publish-row, .promote-form { display: grid; gap: var(--sp-2); margin-top: 6px; }
-  .publish-row .decision-actions, .promote-form .decision-actions { margin-top: 0; }
+  .publish-row { display: grid; gap: var(--sp-2); margin-top: 6px; }
+  .publish-row .decision-actions { margin-top: 0; }
   .ig-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--sp-3); }
   .ig-post { overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
   .ig-thumb { position: relative; display: grid; place-items: center; aspect-ratio: 1; background: var(--c-surface-2); }
