@@ -24,6 +24,12 @@ export default function Hub() {
       desc: 'Turnos y anotados por clase, envío de entradas, pauta en Meta y reportes.',
       to: '/agente/lista',
     },
+    ...(agent?.role === 'admin' ? [{
+      key: 'usuarios',
+      title: 'Usuarios y accesos',
+      desc: 'Quién entra al panel, con qué rol y a qué áreas.',
+      to: '/usuarios',
+    }] : []),
   ];
 
   return (

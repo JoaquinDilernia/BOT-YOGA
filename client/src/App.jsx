@@ -16,13 +16,13 @@ import QuickReplies  from './pages/QuickReplies.jsx';
 import Templates     from './pages/Templates.jsx';
 import Costs         from './pages/Costs.jsx';
 import Areas         from './pages/Areas.jsx';
-import Users         from './pages/Users.jsx';
 import Customers     from './pages/Customers.jsx';
 import Campaigns     from './pages/Campaigns.jsx';
 import Hub           from './pages/Hub.jsx';
 import { hasPanel } from './lib/panels.js';
 import { AgenteProvider } from './agente/AgenteContext.jsx';
 import AgenteSection, { AGENTE_SECTIONS } from './agente/AgenteSection.jsx';
+import UsuariosAccesos from './pages/UsuariosAccesos.jsx';
 
 export default function App() {
   return (
@@ -50,6 +50,8 @@ function AppRoutes() {
 
         {/* Hub: quien tiene los dos paneles (admins, o panels: ['bot','agente']) elige entre el bot y el Agente (turnos, envíos y pauta de TURNOS-YOGA) */}
         <Route path="/hub" element={!agent ? <Navigate to="/login" replace /> : both ? <Hub /> : <Navigate to={homePath(agent)} replace />} />
+        {/* Usuarios y accesos: desde el Hub, solo admins */}
+        <Route path="/usuarios" element={!agent ? <Navigate to="/login" replace /> : agent.role === 'admin' ? <UsuariosAccesos /> : <Navigate to="/hub" replace />} />
         <Route
           path="/agente"
           element={!agent ? <Navigate to="/login" replace /> : canAgente
@@ -78,7 +80,7 @@ function AppRoutes() {
           <Route path="templates"     element={<Templates />} />
           <Route path="costs"         element={<Costs />} />
           <Route path="areas"         element={<Areas />} />
-          <Route path="users"         element={<Users />} />
+          <Route path="users" element={<Navigate to="/usuarios" replace />} />
         </Route>
       </Routes>
   );

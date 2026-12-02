@@ -42,7 +42,6 @@ const NAV_GROUPS = [
     { to: '/templates',     label: 'Plantillas',      icon: IconTemplate,   minRole: 'atencion_cliente' },
   ] },
   { id: 'equipo', label: 'Equipo', items: [
-    { to: '/users',         label: 'Usuarios',        icon: IconUsers,      minRole: 'admin' },
     { to: '/areas',         label: 'Áreas',           icon: IconDepartment, minRole: 'atencion_cliente' },
   ] },
   { id: 'config', label: 'Configuración', items: [
