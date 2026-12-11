@@ -1,5 +1,7 @@
 import { parseReasonMarker } from './escalationReasons.js';
-import { generateBotResponse } from './claude.service.js';
+import { generateBotResponse, MAIL } from './claude.service.js';
+import { REENVIO_TOOL, resendEntrada } from './reenvioEntrada.js';
+import { fixBrandEmails } from './mailGuard.js';
 import { endsWithQuestion } from './closeGuard.js';
 import { getKnowledgeBasePrompt } from './knowledge.service.js';
 import {
@@ -352,7 +354,7 @@ async function processIncomingMessageInternal(msg) {
       botConfig,
       imageData,
       areas,
-      tools: [CLASES_TOOL, CART_TOOL],
+      tools: [CLASES_TOOL, CART_TOOL, REENVIO_TOOL],
       runTool: (name, input) => runBotTool(name, input, { contactId: from }),
     });
   } catch (err) {
@@ -372,7 +374,9 @@ async function processIncomingMessageInternal(msg) {
   const { shouldClose: closeMarker, cleanText: textAfterClose } = parseCloseMarker(textAfterEscalation);
   const { labels: botLabels, newLabels: botNewLabels, cleanText: textAfterLabels } = parseLabelMarkers(textAfterClose);
   const { tags: botTags, newTags: botNewTags, cleanText: textAfterTags } = parseCustomerTagMarkers(textAfterLabels);
-  const cleanText = toWhatsAppBold(textAfterTags);
+  const { text: safeText, replaced: fakeEmails } = fixBrandEmails(textAfterTags, MAIL);
+  if (fakeEmails.length) console.warn(`[bot] Casilla inventada reemplazada para ${from}:`, fakeEmails);
+  const cleanText = toWhatsAppBold(safeText);
   const shouldClose = closeMarker && !endsWithQuestion(cleanText);
   if (closeMarker && !shouldClose) console.log(`[bot] [CERRAR] ignorado para ${from}: la respuesta termina en pregunta`);
 
@@ -503,6 +507,7 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export async function runBotTool(name, input, { contactId = null } = {}) {
   if (name === 'armar_carrito') return buildAndRecordCart(input?.productos, contactId);
+  if (name === 'reenviar_entrada') return resendEntrada(input?.numero_pedido);
   if (name !== 'buscar_clases') return { error: `Herramienta desconocida: ${name}` };
   const desde = DATE_RE.test(input?.desde ?? '') ? input.desde : undefined;
   const hasta = DATE_RE.test(input?.hasta ?? '') ? input.hasta : undefined;
