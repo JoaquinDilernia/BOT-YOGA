@@ -65,6 +65,11 @@ export function isWithinBusinessHours(botConfig = {}) {
   return days.includes(day) && timeMin >= startH * 60 && timeMin < endH * 60;
 }
 
+// 2026-12-15: el bot NO pasa chats al panel (nadie entra a contestar): los casos
+// que no resuelve van al mail. Si el modelo igual pone [ESCALAR], se saca del
+// texto y el chat sigue con el bot. Volver a true cuando alguien atienda el panel.
+const PANEL_HANDOFF = false;
+
 function parseEscalationMarker(text, areas = []) {
   const markers = areas.map(a => ({
     re: new RegExp(`\\[ESCALAR_${a.id.toUpperCase()}\\]`, 'i'),
@@ -421,7 +426,10 @@ async function processIncomingMessageInternal(msg) {
     }
   }
 
-  if (shouldEscalate) {
+  if (escalationReason) console.log(`[bot] Derivado al mail ${from}: ${escalationReason} | ${escalationDetail ?? ''}`);
+  if (shouldEscalate && !PANEL_HANDOFF) {
+    console.warn(`[bot] [ESCALAR] ignorado para ${from}: la derivación va al mail (PANEL_HANDOFF=false)`);
+  } else if (shouldEscalate) {
     await dispatchConversation(from, {
       status: 'escalated',
       humanMode: true,

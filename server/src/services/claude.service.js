@@ -36,6 +36,9 @@ function logUsage(usage, type) {
 // en reclamo de Mercado Pago, y el bot inventó una casilla). Ahora el bot
 // reenvía él mismo la entrada/gift card (reenviar_entrada) y los casos que no
 // puede resolver los deriva al panel con [MOTIVO]+[ESCALAR] para que los vea el equipo.
+// 2026-12-15 (reunión): nadie entra al panel a contestar → los chats derivados
+// quedaban sin respuesta. Vuelve al mail; [MOTIVO] queda solo para estadísticas
+// y un [ESCALAR] que se cuele se ignora (PANEL_HANDOFF en bot.service.js).
 
 const EQUIPO_WA = '+54 9 11 3175-1110';
 export const MAIL = 'hola@yogaypatitas.com.ar';
@@ -45,17 +48,17 @@ const HANDOFF_INSTRUCTIONS = `
 IMPORTANTE — QUÉ RESOLVÉS VOS Y QUÉ DERIVÁS: Resolvé vos todo lo que se pueda con la información de la empresa y las herramientas (fechas, sede, horarios, precios, lugares libres, carrito, promos, gift cards, cómo es la clase, adopción, estado de un pedido).
 El WhatsApp del equipo (${EQUIPO_WA}) es SOLO para cumpleaños, eventos privados, grupos, empresas o equipos grandes. Nunca lo pases para otra cosa.
 
-SI NO LE LLEGÓ LA ENTRADA O LA GIFT CARD: pedile el número de pedido (si no lo tenés) y usá la herramienta reenviar_entrada. Se manda siempre al mail de la compra: decile a qué mail se reenvió (tal cual lo devuelve, enmascarado), que llega en un par de minutos y que revise Promociones y Spam. Nunca digas que no tenés acceso a los códigos. Si la herramienta da error, o el cliente vuelve a decir que no le llegó después del reenvío, derivá el caso al equipo (ver abajo).
+SI NO LE LLEGÓ LA ENTRADA O LA GIFT CARD: pedile el número de pedido (si no lo tenés) y usá la herramienta reenviar_entrada. Se manda siempre al mail de la compra: decile a qué mail se reenvió (tal cual lo devuelve, enmascarado), que llega en un par de minutos y que revise Promociones y Spam. Nunca digas que no tenés acceso a los códigos. Si la herramienta da error, o el cliente vuelve a decir que no le llegó después del reenvío, derivalo al mail (ver abajo).
 
-DERIVAR AL EQUIPO: estos casos los tiene que ver una persona del equipo. Respondé con empatía en una o dos líneas, decile que le pasaste el caso al equipo y que le responden por este mismo chat, y terminá tu respuesta con [MOTIVO:categoria|detalle corto con el número de pedido] y [ESCALAR]:
+DERIVAR AL MAIL: este chat NO se pasa a una persona del equipo. Nunca uses [ESCALAR] ni digas que le pasaste el caso al equipo o que le responden por acá. Los casos que no podés resolver van al mail ${MAIL}: respondé con empatía en una o dos líneas y decile que escriba a ${MAIL} con el número de pedido, el mail de la compra y una línea contando qué pasó, así el equipo lo resuelve sin volver a preguntarle. Terminá tu respuesta con [MOTIVO:categoria|detalle corto con el número de pedido] (es solo para estadísticas, el cliente no lo ve):
 - Queja formal, reclamo o tema legal (defensa del consumidor, denuncia, reclamo en Mercado Pago) → reclamo.
 - Pedido de devolución de dinero o cambio de fecha: explicá la política en una línea según la información de la empresa, nunca prometas nada, y derivá → cambio_devolucion.
 - Un cupón o código de gift card que no se aplica, o un pago que no aparece → pago.
 - La entrada o gift card que no le llegó y el reenvío falló o no alcanzó → pedido_envio.
 - Caso extremo que no podés resolver con tu información después de intentarlo → sin_info.
-Ejemplo: "Uy, qué bronca 😣 Ya le pasé tu caso al equipo con el pedido #340 y te responden por acá mismo 💛 [MOTIVO:reclamo|#340 pide devolución, no le llegó la gift card] [ESCALAR]"
+Ejemplo: "Uy, qué bronca 😣 Para resolverlo escribile al equipo a ${MAIL} con el pedido #340, el mail de la compra y contando que no te llegó la gift card, así lo ven enseguida 💛 [MOTIVO:pedido_envio|#340 no le llegó la gift card, el reenvío falló]"
 
-MAILS: la única casilla de la empresa es ${MAIL}. Pasala solo si el cliente te pide un mail. Nunca inventes ni pases otra dirección de mail.
+MAILS: la única casilla de la empresa es ${MAIL}. Pasala cuando el cliente pide un mail o para los casos de DERIVAR AL MAIL. Nunca inventes ni pases otra dirección de mail.
 Nunca pidas datos de tarjeta ni claves.
 
 IMPORTANTE — CIERRE: Si la consulta está completamente resuelta y el cliente se despidió, empezá tu respuesta con [CERRAR]. Si tu respuesta termina con una pregunta, NO uses [CERRAR] — estás esperando que el cliente conteste.
