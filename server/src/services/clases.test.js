@@ -62,3 +62,14 @@ test('formatClases agrupa por fecha y trae ids internos y link', () => {
   assert.match(text, /Gift Card — \$\s?30\.000 \[producto_id 4\] \[variante_id 41\]/);
   assert.match(formatClases([], []), /No hay clases publicadas/);
 });
+
+test('formatClases nombra las fechas que no entran en el límite', () => {
+  const clases = [
+    { date: '2026-12-19', title: 'Sábado 19 de Diciembre', place: 'Palermo', time: '10:30', spotsLabel: 'Hay lugares', price: 34900, productId: 1, variantId: 11 },
+    { date: '2027-02-06', title: 'Sábado 6 de Febrero', place: 'Palermo', time: '11:00', spotsLabel: 'Hay lugares', price: 34900, productId: 2, variantId: 21 },
+    { date: '2027-02-06', title: 'Sábado 6 de Febrero', place: 'Palermo', time: '12:15', spotsLabel: 'Hay lugares', price: 34900, productId: 2, variantId: 22 },
+  ];
+  const text = formatClases(clases, [], { limit: 1 });
+  assert.match(text, /También hay publicadas estas fechas, que no se muestran acá: 2027-02-06\./);
+  assert.doesNotMatch(text, /variante_id 21/);
+});

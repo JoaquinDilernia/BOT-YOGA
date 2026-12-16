@@ -115,7 +115,12 @@ export function formatClases(clases, otros = [], { limit = CLASES_LIMIT } = {}) 
       const lines = list.map((c) => `- ${c.time || 'Horario único'}: ${c.spotsLabel}${money(c.price) ? ` — ${money(c.price)}` : ''} [variante_id ${c.variantId}]`);
       parts.push(`${head}\n${lines.join('\n')}`);
     }
-    if (clases.length > shown.length) parts.push(`(Hay ${clases.length - shown.length} horario(s) más adelante; si busca otra fecha, consultá con desde/hasta.)`);
+    // Las fechas que no entraron se nombran igual: si no, el bot decía que febrero "no estaba publicado"
+    if (clases.length > shown.length) {
+      const rest = clases.slice(shown.length);
+      const dates = [...new Set(rest.map((c) => c.date))];
+      parts.push(`(También hay publicadas estas fechas, que no se muestran acá: ${dates.join(', ')}. Para ver sus horarios y lugares, consultá con desde/hasta.)`);
+    }
   }
   const extras = otros
     .map((p) => {
