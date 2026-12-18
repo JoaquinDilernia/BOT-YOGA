@@ -266,6 +266,7 @@ export default function PautaView({ token, store, onError }) {
         token={token}
         store={store}
         shop={shop}
+        snapshot={snapshot}
         connected={connected}
         agentReady={configured.agent && connected}
         running={running}

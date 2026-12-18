@@ -17,7 +17,29 @@ const SLOT_LABEL = { feed: 'Feed (4:5 o 1:1)', story: 'Historia / reel (9:16)' }
 // Proporción esperada por lugar, con tolerancia: avisa, no bloquea
 const RATIO_OK = { feed: (r) => r >= 0.75 && r <= 1.05, story: (r) => r >= 0.5 && r <= 0.6 };
 
-// Links posibles: la tienda y cada fecha próxima publicada
+// DOGA: ebooks y curso en Wisboo. Una pieza con link a Wisboo es de DOGA: no la ubica el agente,
+// se publica directo en el conjunto DOGA de la cuenta (el servidor aplica la misma regla)
+const WISBOO = 'https://yogaypatitas.wisboo.com';
+export const DOGA_LINKS = [
+  { value: `${WISBOO}/catalog`, label: 'DOGA · Catálogo completo (Wisboo)' },
+  { value: `${WISBOO}/product/combo-guia-practica-pati`, label: 'DOGA · Pack DOGA 5x1 ($19.500)' },
+  { value: `${WISBOO}/product/yoga-con-tu-perro-en-casa`, label: 'DOGA · Curso Método DOGA ($29.000)' },
+  { value: `${WISBOO}/product/aprende_doga`, label: 'DOGA · Guía Aprende Doga ($17.500)' },
+];
+export const isDoga = (link) => {
+  try {
+    return /(^|\.)wisboo\.com$/i.test(new URL(link).hostname);
+  } catch {
+    return false;
+  }
+};
+// El conjunto DOGA de esta cuenta (campaña TechDi_TRAFICO_DOGA), sacado de la foto de Meta
+export function dogaTarget(snapshot) {
+  const adset = snapshot?.adsets?.find((a) => /DOGA/i.test(a.name));
+  return adset ? { adset_id: adset.id, adset_name: adset.name, campaign_id: adset.campaignId } : null;
+}
+
+// Links posibles: la tienda, cada fecha próxima publicada y los productos DOGA
 export function linkOptions(shop) {
   const opts = [];
   if (shop?.storeUrl) opts.push({ value: shop.storeUrl, label: 'Tienda (inicio)' });
@@ -26,7 +48,7 @@ export function linkOptions(shop) {
       opts.push({ value: c.url, label: `${formatDate(c.date)} · ${c.place}${c.left === 0 ? ' (completa)' : ''}` });
     }
   }
-  return opts;
+  return [...opts, ...DOGA_LINKS];
 }
 
 export function LinkField({ value, onChange, options }) {
@@ -63,8 +85,9 @@ export function LinkField({ value, onChange, options }) {
 const sizeLabel = (bytes) => (bytes >= MB ? `${(bytes / MB).toFixed(1)} MB` : `${Math.round(bytes / 1024)} KB`);
 
 // Las piezas no se publican a mano: el agente decide en qué conjunto o campaña va cada una y lo deja para aprobar
-export default function Creatives({ token, store, shop, connected, agentReady, running, onPlace, onGoToPending, onError }) {
+export default function Creatives({ token, store, shop, snapshot, connected, agentReady, running, onPlace, onGoToPending, onError }) {
   const api = useMemo(() => creativesApi(token, store), [token, store]);
+  const doga = useMemo(() => dogaTarget(snapshot), [snapshot]);
   const [creatives, setCreatives] = useState(null);
   const [editing, setEditing] = useState(null); // null | 'new' | creative
   const [error, setError] = useState('');
@@ -94,13 +117,13 @@ export default function Creatives({ token, store, shop, connected, agentReady, r
   }, [publishing, load]);
 
   const replace = (c) => setCreatives((list) => list.map((x) => (x.id === c.id ? c : x)));
-  const ready = (creatives ?? []).filter((c) => c.status === 'unused' && c.feed).length;
+  const ready = (creatives ?? []).filter((c) => c.status === 'unused' && c.feed && !isDoga(c.link)).length;
   const placeNow = () => agentReady && onPlace();
-  // Pieza que recién recibe su archivo de feed: ya se puede publicar, el agente arranca a ubicarla
+  // Pieza que recién recibe su archivo de feed: ya se puede publicar, el agente arranca a ubicarla (DOGA no: va directo)
   const changed = (c) => {
     const before = creatives?.find((x) => x.id === c.id);
     replace(c);
-    if (c.status === 'unused' && c.feed && !before?.feed) placeNow();
+    if (c.status === 'unused' && c.feed && !before?.feed && !isDoga(c.link)) placeNow();
   };
 
   return (
@@ -115,7 +138,8 @@ export default function Creatives({ token, store, shop, connected, agentReady, r
       </div>
       <p className="muted section-hint">
         Subí la foto o el video con su texto. El agente decide en qué conjunto o campaña va cada pieza (o arma una
-        nueva) y te lo deja en Para aprobar.
+        nueva) y te lo deja en Para aprobar. Para <strong>DOGA</strong> elegí un link "DOGA ·" en "A dónde lleva el
+        botón": esa pieza no pasa por el agente y se publica con el botón Publicar en DOGA.
       </p>
       {error && <div className="alert">{error}</div>}
       {ready > 0 && (running || agentReady || !connected) && (
@@ -177,6 +201,7 @@ export default function Creatives({ token, store, shop, connected, agentReady, r
                 key={c.id}
                 c={c}
                 api={api}
+                doga={doga}
                 onChange={changed}
                 onRemoved={() => setCreatives((list) => list.filter((x) => x.id !== c.id))}
                 onEdit={() => setEditing(c)}
@@ -242,7 +267,12 @@ function CreativeForm({ initial, links, onSave, onCancel }) {
         />
       </label>
       <div className="settings-grid">
-        <LinkField value={form.link} onChange={(link) => setForm((f) => ({ ...f, link }))} options={links} />
+        <LinkField
+          value={form.link}
+          // DOGA vende ebooks: el botón "Comprar entradas" no aplica
+          onChange={(link) => setForm((f) => ({ ...f, link, cta: isDoga(link) && f.cta === 'BUY_TICKETS' ? 'SHOP_NOW' : f.cta }))}
+          options={links}
+        />
         <label className="field">
           <span>Botón</span>
           <select value={form.cta} onChange={set('cta')}>
@@ -276,9 +306,15 @@ function CreativeForm({ initial, links, onSave, onCancel }) {
   );
 }
 
-function CreativeCard({ c, api, onChange, onRemoved, onEdit, onError }) {
+function CreativeCard({ c, api, doga, onChange, onRemoved, onEdit, onError }) {
   const [busy, setBusy] = useState(false);
   const editable = c.status === 'unused';
+  const isDogaPiece = isDoga(c.link);
+  // Publicar en DOGA = anuncio en el conjunto DOGA y, si estaban pausados, se prenden conjunto y campaña
+  const publishDoga = () => {
+    if (!confirm(`¿Publicar "${c.name}" en DOGA (${doga.adset_name})? Si la campaña estaba pausada, se prende y empieza a gastar.`)) return;
+    run(async () => onChange((await api.publish(c.id, { ...doga, launch: true })).creative));
+  };
 
   const run = async (fn) => {
     setBusy(true);
@@ -296,6 +332,7 @@ function CreativeCard({ c, api, onChange, onRemoved, onEdit, onError }) {
       <div className="creative-head">
         <div>
           <strong>{c.name}</strong>
+          {isDogaPiece && <span className="pill"> DOGA</span>}
           <small className="muted"> · {CTA_LABELS[c.cta] || c.cta}</small>
         </div>
         <span className={`pill ${c.status === 'used' ? '' : c.status === 'publishing' ? 'warn' : 'idle'}`}>
@@ -354,6 +391,16 @@ function CreativeCard({ c, api, onChange, onRemoved, onEdit, onError }) {
         {editable && (
           <button className="btn ghost" disabled={busy} onClick={onEdit}>
             Editar
+          </button>
+        )}
+        {editable && isDogaPiece && (
+          <button
+            className="btn primary"
+            disabled={busy || !c.feed || !doga}
+            title={!c.feed ? 'Primero subí la foto o el video de feed' : !doga ? 'No encuentro la campaña DOGA en esta cuenta' : ''}
+            onClick={publishDoga}
+          >
+            Publicar en DOGA
           </button>
         )}
       </div>
