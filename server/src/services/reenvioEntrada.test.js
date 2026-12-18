@@ -44,3 +44,13 @@ test('sin configuración o con la API caída no rompe', async () => {
   assert.match((await resendEntrada(340, { env, fetchFn: fakeApi({ listOk: false }).fetchFn })).error, /401/);
   assert.match((await resendEntrada(340, { env, fetchFn: fakeApi({ resendOk: false }).fetchFn })).error, /boom/);
 });
+
+test('con tienda gatitos usa los envíos de Yoga y Gatitos; una tienda rara cae en perritos', async () => {
+  const g = fakeApi();
+  await resendEntrada(340, { env, fetchFn: g.fetchFn, tienda: 'gatitos' });
+  assert.equal(g.calls[0][0], 'https://turnos.test/api/entradas/gatitos');
+  assert.equal(g.calls[1][0], 'https://turnos.test/api/entradas/gatitos/a1/resend');
+  const x = fakeApi();
+  await resendEntrada(340, { env, fetchFn: x.fetchFn, tienda: '../otra' });
+  assert.equal(x.calls[0][0], 'https://turnos.test/api/entradas/perritos');
+});

@@ -18,3 +18,10 @@ test('deja la oficial y los mails de clientes como están', () => {
   const t = 'Lo mandé a cliente.ejemplo@gmail.com; cualquier cosa, hola@yogaypatitas.com.ar.';
   assert.deepEqual(fixBrandEmails(t, OFFICIAL), { text: t, replaced: [] });
 });
+
+test('con varias oficiales respeta todas y reemplaza por la primera', () => {
+  const both = [OFFICIAL, 'hola@yogaygatitos.com.ar'];
+  const ok = 'Las entradas de Gatitos llegan desde hola@yogaygatitos.com.ar.';
+  assert.deepEqual(fixBrandEmails(ok, both), { text: ok, replaced: [] });
+  assert.equal(fixBrandEmails('escribí a info@yogaygatitos.com.ar', both).text, 'escribí a hola@yogaypatitas.com.ar');
+});

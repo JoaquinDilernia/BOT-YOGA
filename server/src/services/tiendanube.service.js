@@ -2,14 +2,6 @@ import axios from 'axios';
 
 const BASE_URL = 'https://api.tiendanube.com/v1';
 
-const client = axios.create({
-  baseURL: `${BASE_URL}/${process.env.TIENDANUBE_STORE_ID}`,
-  headers: {
-    Authentication: `bearer ${process.env.TIENDANUBE_ACCESS_TOKEN}`,
-    'User-Agent': 'BOT-YOGA/1.0',
-    'Content-Type': 'application/json',
-  },
-});
 
 /**
  * TiendaNube limita a 2 req/seg por tienda, con ráfagas de hasta 40 (leaky bucket).
@@ -43,37 +35,59 @@ class TokenBucket {
   }
 }
 
-const rateLimiter = new TokenBucket(1.8, 30); // margen debajo del límite real (2/seg, ráfaga 40)
 const MAX_RETRIES = 6;
 
-client.interceptors.request.use(async config => {
-  await rateLimiter.take();
-  return config;
-});
+// Dos tiendas, un solo bot (2026-12-18): Yoga y Patitas (perritos, la de
+// siempre) y Yoga y Gatitos. Cada una con su token y su propio rate limit (TN
+// lo cuenta por tienda). Todo lo que no recibe tienda sigue yendo a perritos.
+export const STORES = {
+  perritos: { name: 'Yoga y Patitas', id: process.env.TIENDANUBE_STORE_ID, token: process.env.TIENDANUBE_ACCESS_TOKEN },
+  gatitos: { name: 'Yoga y Gatitos', id: process.env.TIENDANUBE_GATITOS_STORE_ID, token: process.env.TIENDANUBE_GATITOS_ACCESS_TOKEN },
+};
+export const DEFAULT_STORE = 'perritos';
 
-client.interceptors.response.use(
-  res => res,
-  async error => {
-    const config = error.config;
-    const status = error.response?.status;
-    const retryable = status === 429 || !error.response || status >= 500;
-    config.__retryCount = config?.__retryCount ?? 0;
+/** Tiendas con credenciales cargadas (en local puede faltar gatitos). */
+export const configuredStores = () => Object.keys(STORES).filter(k => STORES[k].id && STORES[k].token);
 
-    if (!config || !retryable || config.__retryCount >= MAX_RETRIES) {
-      throw error;
+export const normalizeStore = (store) => (STORES[store] ? store : DEFAULT_STORE);
+
+function makeClient(key) {
+  const { id, token } = STORES[key];
+  const c = axios.create({
+    baseURL: `${BASE_URL}/${id}`,
+    headers: { Authentication: `bearer ${token}`, 'User-Agent': 'BOT-YOGA/1.0', 'Content-Type': 'application/json' },
+  });
+  const rateLimiter = new TokenBucket(1.8, 30); // margen debajo del límite real (2/seg, ráfaga 40)
+  c.interceptors.request.use(async config => {
+    await rateLimiter.take();
+    return config;
+  });
+  c.interceptors.response.use(
+    res => res,
+    async error => {
+      const config = error.config;
+      const status = error.response?.status;
+      const retryable = status === 429 || !error.response || status >= 500;
+      if (!config || !retryable || (config.__retryCount ?? 0) >= MAX_RETRIES) throw error;
+      config.__retryCount = (config.__retryCount ?? 0) + 1;
+      const resetHeader = error.response?.headers?.['x-rate-limit-reset'];
+      const waitMs = status === 429 && resetHeader
+        ? Math.min(parseInt(resetHeader, 10) || 1000, 15000)
+        : Math.min(1000 * config.__retryCount, 10000);
+      console.warn(`[tiendanube:${key}] Retry ${config.__retryCount}/${MAX_RETRIES} tras ${status ?? error.message} en ${config.url} — esperando ${waitMs}ms`);
+      await new Promise(r => setTimeout(r, waitMs));
+      return c(config);
     }
-    config.__retryCount += 1;
+  );
+  return c;
+}
 
-    const resetHeader = error.response?.headers?.['x-rate-limit-reset'];
-    const waitMs = status === 429 && resetHeader
-      ? Math.min(parseInt(resetHeader, 10) || 1000, 15000)
-      : Math.min(1000 * config.__retryCount, 10000);
-
-    console.warn(`[tiendanube] Retry ${config.__retryCount}/${MAX_RETRIES} tras ${status ?? error.message} en ${config.url} — esperando ${waitMs}ms`);
-    await new Promise(r => setTimeout(r, waitMs));
-    return client(config);
-  }
-);
+const clients = {};
+function clientFor(store = DEFAULT_STORE) {
+  const key = normalizeStore(store);
+  if (!STORES[key].id || !STORES[key].token) throw new Error(`TiendaNube ${key}: faltan credenciales`);
+  return (clients[key] ??= makeClient(key));
+}
 
 const ORDER_FIELDS = 'id,number,status,payment_status,shipping_status,customer,products,total,shipping_tracking_url,shipping_option,shipping_pickup_type,note,created_at';
 
@@ -91,7 +105,8 @@ const TN_PAGE_SIZE = 200; // máximo que permite TiendaNube
  * @param {string} query - Número de pedido o email
  * @returns {Promise<object|null>}
  */
-export async function findOrder(query) {
+export async function findOrder(query, store = DEFAULT_STORE) {
+  const client = clientFor(store);
   const num = String(query.trim());
 
   if (num.includes('@')) {
@@ -199,7 +214,8 @@ export async function findOrder(query) {
  * @param {string} email
  * @returns {Promise<Array>}
  */
-export async function findOrdersByEmail(email) {
+export async function findOrdersByEmail(email, store = DEFAULT_STORE) {
+  const client = clientFor(store);
   try {
     const fields = 'id,number,status,payment_status,shipping_status,customer,products,total,created_at,shipping_tracking_url,shipping_option,shipping_pickup_type';
     const { data } = await client.get('/orders', { params: { q: email, fields, per_page: 5, sort_by: 'created_at', sort_direction: 'desc' } });
@@ -216,6 +232,7 @@ export async function findOrdersByEmail(email) {
  * @returns {Promise<object|null>}
  */
 export async function getOrderById(orderId) {
+  const client = clientFor(DEFAULT_STORE);
   try {
     const { data } = await client.get(`/orders/${orderId}`);
     return data;
@@ -235,7 +252,8 @@ const PRODUCT_FIELDS = 'id,name,description,images,variants,canonical_url,publis
  * @param {Date} since
  * @returns {Promise<Array>}
  */
-export async function getPaidOrdersSince(since, { maxPages = 10 } = {}) {
+export async function getPaidOrdersSince(since, { maxPages = 10, store = DEFAULT_STORE } = {}) {
+  const client = clientFor(store);
   const all = [];
   for (let page = 1; page <= maxPages; page++) {
     let data;
@@ -258,7 +276,8 @@ export async function getPaidOrdersSince(since, { maxPages = 10 } = {}) {
 }
 
 /** Nota interna del dueño en un pedido (lo único editable de un pedido por API). */
-export async function setOrderOwnerNote(orderId, ownerNote) {
+export async function setOrderOwnerNote(orderId, ownerNote, store = DEFAULT_STORE) {
+  const client = clientFor(store);
   await client.put(`/orders/${orderId}`, { owner_note: ownerNote });
 }
 
@@ -267,7 +286,8 @@ export async function setOrderOwnerNote(orderId, ownerNote) {
  * @param {number} productId
  * @returns {Promise<object|null>} null si no existe
  */
-export async function getProductById(productId) {
+export async function getProductById(productId, store = DEFAULT_STORE) {
+  const client = clientFor(store);
   try {
     const { data } = await client.get(`/products/${productId}`, { params: { fields: PRODUCT_FIELDS } });
     return data ?? null;
@@ -290,6 +310,7 @@ export async function getProductById(productId) {
  * @returns {Promise<Array>}
  */
 export async function searchProducts(query) {
+  const client = clientFor(DEFAULT_STORE);
   try {
     const { data } = await client.get('/products', {
       params: { q: query, published: true, fields: PRODUCT_FIELDS },
@@ -311,6 +332,7 @@ export async function searchProducts(query) {
  * @returns {Promise<Array>}
  */
 export async function searchProductsByCategory(categoryId) {
+  const client = clientFor(DEFAULT_STORE);
   try {
     const { data } = await client.get('/products', {
       params: { category_id: categoryId, published: true, fields: PRODUCT_FIELDS, per_page: 50 },
@@ -325,14 +347,17 @@ export async function searchProductsByCategory(categoryId) {
 // Catálogo completo publicado (clases + gift cards): es chico, se trae entero
 // y se cachea un minuto para que varios chats a la vez no multipliquen requests.
 const CATALOG_TTL_MS = 60 * 1000;
-let catalogCache = null;
+const catalogCache = {};
 
 /**
  * Todos los productos publicados, con variantes (stock = lugares libres).
  * @returns {Promise<Array>}
  */
-export async function getPublishedProducts() {
-  if (catalogCache && Date.now() - catalogCache.at < CATALOG_TTL_MS) return catalogCache.data;
+export async function getPublishedProducts(store = DEFAULT_STORE) {
+  const key = normalizeStore(store);
+  const client = clientFor(key);
+  const hit = catalogCache[key];
+  if (hit && Date.now() - hit.at < CATALOG_TTL_MS) return hit.data;
   const all = [];
   for (let page = 1; page <= 10; page++) {
     let data;
@@ -345,7 +370,7 @@ export async function getPublishedProducts() {
     all.push(...(data ?? []));
     if (!data || data.length < 200) break;
   }
-  catalogCache = { at: Date.now(), data: all };
+  catalogCache[key] = { at: Date.now(), data: all };
   return all;
 }
 
@@ -360,6 +385,7 @@ export async function getPublishedProducts() {
  * @returns {Promise<Array<{ tnCustomer: object, orders: object[] }>>}
  */
 export async function fetchAllCustomersWithOrders({ maxPages = 40 } = {}) {
+  const client = clientFor(DEFAULT_STORE);
   const PER_PAGE = 200;
   const BATCH_CONCURRENCY = 10;
   const byCustomer = new Map();
@@ -416,6 +442,7 @@ export async function fetchAllCustomersWithOrders({ maxPages = 40 } = {}) {
  * @returns {Promise<object|null>}
  */
 export async function findCustomerByPhone(phone) {
+  const client = clientFor(DEFAULT_STORE);
   try {
     const { data } = await client.get('/customers', {
       params: { q: phone, fields: 'id,name,email,phone' },
@@ -433,6 +460,7 @@ export async function findCustomerByPhone(phone) {
  * @returns {Promise<Array>}
  */
 export async function getCustomerOrders(customerId) {
+  const client = clientFor(DEFAULT_STORE);
   try {
     const { data } = await client.get('/orders', {
       params: {
@@ -455,6 +483,7 @@ export async function getCustomerOrders(customerId) {
  * @returns {Promise<object|null>}
  */
 export async function getStoreInfo() {
+  const client = clientFor(DEFAULT_STORE);
   try {
     const { data } = await client.get('/store');
     return data;

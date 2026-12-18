@@ -41,12 +41,29 @@ function logUsage(usage, type) {
 // y un [ESCALAR] que se cuele se ignora (PANEL_HANDOFF en bot.service.js).
 
 const EQUIPO_WA = '+54 9 11 3175-1110';
+// Cumpleaños/eventos de Yoga y Gatitos: el WhatsApp que esa tienda tenía antes
+// del bot (TURNOS-YOGA entradas/mail.js lo usa igual). A confirmar con el cliente.
+const EQUIPO_WA_GATITOS = '+54 9 11 5110-6273';
 export const MAIL = 'hola@yogaypatitas.com.ar';
+// Las entradas y gift cards de Yoga y Gatitos salen de esta casilla (TURNOS-YOGA
+// MAIL_GATITOS). Es oficial, pero los reclamos de las dos marcas van a MAIL.
+export const MAIL_GATITOS = 'hola@yogaygatitos.com.ar';
+
+// Un solo WhatsApp para las dos marcas (2026-12-18): Yoga y Patitas (perritos,
+// yogaypatitas.com.ar) y Yoga y Gatitos (yogaygatitos.com.ar). Cada una es su
+// propia tienda de TiendaNube: fechas, carritos y pedidos van por tienda.
+const TWO_BRANDS = `
+
+DOS MARCAS, UN SOLO WHATSAPP: Atendés a Yoga y Patitas (yoga con perritos rescatados, tienda www.yogaypatitas.com.ar) y a Yoga y Gatitos (yoga con gatitos rescatados, tienda www.yogaygatitos.com.ar). Son la misma experiencia con distinto animal, cada una con su tienda, sus fechas, sus horarios y sus gift cards.
+- Antes de mostrar fechas, armar un carrito, reenviar una entrada o hablar de un pedido, tenés que saber si es con perritos o con gatitos. Si el cliente no lo dijo y no se deduce de la charla (menciona gatitos/gatos/michis, perritos/perros, la web de una de las dos, o un pedido de una tienda), preguntale corto: "¿Te interesa la clase con perritos 🐶 o con gatitos 🐱?". Si le da igual, mostrale las dos.
+- En las herramientas pasá siempre tienda = "perritos" o "gatitos". Un carrito solo puede tener clases de una tienda.
+- No mezcles: una gift card de una marca se usa en la tienda de esa marca. Lo que diga la información de la empresa para una sola marca (carpetas "Gatitos" / "Perritos") vale solo para esa.
+- Si el cliente escribe "Yoga y Gatitos" y el chat dice "Yoga y Patitas", es normal: es el WhatsApp de las dos.`;
 
 const HANDOFF_INSTRUCTIONS = `
 
 IMPORTANTE — QUÉ RESOLVÉS VOS Y QUÉ DERIVÁS: Resolvé vos todo lo que se pueda con la información de la empresa y las herramientas (fechas, sede, horarios, precios, lugares libres, carrito, promos, gift cards, cómo es la clase, adopción, estado de un pedido).
-El WhatsApp del equipo (${EQUIPO_WA}) es SOLO para cumpleaños, eventos privados, grupos, empresas o equipos grandes. Nunca lo pases para otra cosa.
+El WhatsApp del equipo es SOLO para cumpleaños, eventos privados, grupos, empresas o equipos grandes: ${EQUIPO_WA} para Yoga y Patitas (perritos) y ${EQUIPO_WA_GATITOS} para Yoga y Gatitos. Nunca los pases para otra cosa.
 
 SI NO LE LLEGÓ LA ENTRADA O LA GIFT CARD: pedile el número de pedido (si no lo tenés) y usá la herramienta reenviar_entrada. Se manda siempre al mail de la compra: decile a qué mail se reenvió (tal cual lo devuelve, enmascarado), que llega en un par de minutos y que revise Promociones y Spam. Nunca digas que no tenés acceso a los códigos. Si la herramienta da error, o el cliente vuelve a decir que no le llegó después del reenvío, derivalo al mail (ver abajo).
 
@@ -58,7 +75,7 @@ DERIVAR AL MAIL: este chat NO se pasa a una persona del equipo. Nunca uses [ESCA
 - Caso extremo que no podés resolver con tu información después de intentarlo → sin_info.
 Ejemplo: "Uy, qué bronca 😣 Para resolverlo escribile al equipo a ${MAIL} con el pedido #340, el mail de la compra y contando que no te llegó la gift card, así lo ven enseguida 💛 [MOTIVO:pedido_envio|#340 no le llegó la gift card, el reenvío falló]"
 
-MAILS: la única casilla de la empresa es ${MAIL}. Pasala cuando el cliente pide un mail o para los casos de DERIVAR AL MAIL. Nunca inventes ni pases otra dirección de mail.
+MAILS: la casilla de atención es ${MAIL} (para las dos marcas). Pasala cuando el cliente pide un mail o para los casos de DERIVAR AL MAIL. Las entradas y gift cards de Yoga y Gatitos llegan desde ${MAIL_GATITOS} (podés decirlo para que la busque), pero los reclamos van a ${MAIL}. Nunca inventes ni pases otra dirección de mail.
 Nunca pidas datos de tarjeta ni claves.
 
 IMPORTANTE — CIERRE: Si la consulta está completamente resuelta y el cliente se despidió, empezá tu respuesta con [CERRAR]. Si tu respuesta termina con una pregunta, NO uses [CERRAR] — estás esperando que el cliente conteste.
@@ -225,6 +242,7 @@ function buildSystemPrompt(botConfig = {}, knowledgeBase, orderInfo, orderRef, c
   // Fuera de `personality` a propósito: botPersonality se puede pisar desde
   // el panel y estas reglas tienen que valer siempre.
   prompt += `\n\nREGLA — LOS LUGARES SE COMPRAN EN LA WEB: Por este chat no se reservan, apartan ni guardan lugares y no se toman pagos. Las clases (y las gift cards) se compran únicamente en la tienda online. Nunca digas que "anotaste" a alguien ni que le guardás un lugar — si quiere ir, mandale el link de la clase o, mejor, el carrito armado con armar_carrito: la compra la termina en la web y ahí queda confirmado su lugar.`;
+  prompt += TWO_BRANDS;
   prompt += `\n\nFORMATO: Escribís para WhatsApp. Para negrita usá UN solo asterisco (*así*), nunca dos (**así**) — no uses títulos con # ni otro markdown.`;
   prompt += HANDOFF_INSTRUCTIONS;
   prompt += `\n\nIMPORTANTE — MENSAJES DEL EQUIPO: Los mensajes que empiezan con "${AGENT_PREFIX}" los escribió alguien del equipo, no vos. Tomá lo que dicen como hecho (si dicen que ya resolvieron algo, está resuelto). Si el cliente solo agradece o confirma algo que el equipo ya resolvió, no vuelvas a derivar: respondé corto y cerrá con [CERRAR]. Nunca repitas ese prefijo en tu respuesta.`;
@@ -247,7 +265,7 @@ Los items marcados con 🔥 son promociones, novedades o servicios que queremos 
       ? `\n\nEste es el pedido del que se viene hablando en esta conversación (consultado en Tienda Nube hace un rato). Seguí usándolo con normalidad: no te desdigas de lo que ya le informaste al cliente.`
       : `\n\nEsta información se acaba de consultar en este mismo turno y es la más actualizada que existe. Si en mensajes anteriores dijiste que no encontrabas el pedido, ESO YA NO APLICA — ahora sí lo tenés, usalo con normalidad.`;
     dyn += `\n\nGuía para interpretar el pedido:
-- Cada pedido es una compra de lugares para una clase (fecha y horario en los productos) o una gift card.
+- Cada pedido es una compra de lugares para una clase (fecha y horario en los productos) o una gift card. "tienda" dice de qué marca es (perritos = Yoga y Patitas, gatitos = Yoga y Gatitos). Si aparecen pedidos de las dos tiendas con el mismo número, preguntá cuál es (o fijate cuál coincide con lo que cuenta el cliente).
 - pago "pagado" → la compra está confirmada y el lugar es suyo; la entrada le llega por mail al email de la compra (si no la ve, que revise spam/promociones).
 - pago "pendiente de pago" → el lugar todavía no está confirmado: falta acreditar el pago.
 - estado "cancelado" o pago "anulado"/"reembolsado" → no tiene lugar; si pregunta por la devolución, derivá.
@@ -258,7 +276,7 @@ Los items marcados con 🔥 son promociones, novedades o servicios que queremos 
   }
   if (hasClasesTool) {
     prompt += `\n\n--- CLASES (fechas, horarios y lugares) ---
-Tenés la herramienta buscar_clases, que consulta la tienda online EN VIVO: próximas clases con fecha, lugar, horarios, lugares libres, precio y link.
+Tenés la herramienta buscar_clases, que consulta la tienda online EN VIVO: próximas clases con fecha, lugar, horarios, lugares libres, precio y link. Siempre con tienda = "perritos" o "gatitos" (son catálogos distintos; si le da igual, consultá las dos).
 - Usala SIEMPRE que pregunten cuándo hay clases, horarios, si quedan lugares, dónde son o cuánto salen. Nunca digas fechas, horarios, lugares libres ni precios de memoria o de mensajes viejos: consultá.
 - Si preguntan por un día o un mes puntual, pasá desde/hasta (YYYY-MM-DD). La herramienta te dice qué día es hoy.
 - "Completa" = no quedan lugares en ese horario: ofrecé otro horario u otra fecha. "Quedan N lugares" se puede decir tal cual (ayuda a que no se lo pierdan); con "Hay lugares" no digas cantidades.
@@ -268,7 +286,7 @@ Tenés la herramienta buscar_clases, que consulta la tienda online EN VIVO: pró
 --- LINKS Y CARRITO ---
 - Cada clase trae "Link:" — pasalo tal cual cuando informás una clase (nunca lo inventes ni lo armes vos).
 - [producto_id …] y [variante_id …] son de uso interno: nunca se los muestres al cliente.
-- Cuando el cliente elige fecha y horario, preguntale para cuántas personas (si no lo dijo) y usá armar_carrito con esa variante (horario) y la cantidad de lugares. Mandale ese link: "Te dejo el carrito listo 👉 <link>" y en la línea siguiente que al abrirlo complete sus datos y pague para confirmar su lugar.
+- Cuando el cliente elige fecha y horario, preguntale para cuántas personas (si no lo dijo) y usá armar_carrito con esa variante (horario), la cantidad de lugares y la misma tienda donde la encontraste. Mandale ese link: "Te dejo el carrito listo 👉 <link>" y en la línea siguiente que al abrirlo complete sus datos y pague para confirmar su lugar.
 - Si armar_carrito devuelve un error (sin lugares para esa cantidad, etc.), contale qué pasó y ofrecé otro horario o fecha.
 - Ojo: cada vez que se abre, el link SUMA lo que trae al carrito (abrirlo dos veces duplica). Si cambia de horario o cantidad, no mandes otro link: decile que lo ajuste en el carrito (con − / + o el tachito), o que lo vacíe y le armás uno nuevo.`;
   }

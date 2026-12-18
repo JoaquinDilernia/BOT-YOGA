@@ -5,14 +5,14 @@
 // una nota interna al pedido para que se vea en el admin de TiendaNube.
 import admin from 'firebase-admin';
 import { getDb } from './firebase.service.js';
-import { getPaidOrdersSince, setOrderOwnerNote } from './tiendanube.service.js';
+import { getPaidOrdersSince, setOrderOwnerNote, configuredStores, DEFAULT_STORE } from './tiendanube.service.js';
 import { assignCartOrders, groupCartRebuilds, isCartExpired, buildOwnerNote, CART_ATTRIBUTION_DAYS } from './cartAttribution.js';
 
 const COLLECTION = 'bot-yoga_bot_carts';
 
-export async function recordBotCart({ contactId, link, items, total }) {
+export async function recordBotCart({ contactId, link, items, total, store = DEFAULT_STORE }) {
   const ref = await getDb().collection(COLLECTION).add({
-    contactId, link, items, total,
+    contactId, link, items, total, store,
     status: 'pending',
     createdAt: admin.firestore.FieldValue.serverTimestamp(),
   });
@@ -34,18 +34,28 @@ export function reconcileBotCarts({ maxAgeMs = 0 } = {}) {
   return running;
 }
 
+// Carritos de antes de Gatitos (2026-12-18) no tienen store: son de perritos.
 async function doReconcile() {
   const snap = await getDb().collection(COLLECTION).where('status', '==', 'pending').get();
   if (snap.empty) return { pending: 0, purchased: 0, expired: 0 };
+  const all = snap.docs.map(d => ({ id: d.id, ref: d.ref, ...d.data() })).filter(c => c.createdAt);
+  const total = { pending: 0, purchased: 0, expired: 0 };
+  for (const store of configuredStores()) {
+    const carts = all.filter(c => (c.store ?? DEFAULT_STORE) === store);
+    if (!carts.length) continue;
+    const r = await reconcileStore(store, carts);
+    total.pending += r.pending; total.purchased += r.purchased; total.expired += r.expired;
+  }
+  return total;
+}
 
-  const carts = snap.docs.map(d => ({ id: d.id, ref: d.ref, ...d.data() })).filter(c => c.createdAt);
-  if (!carts.length) return { pending: snap.size, purchased: 0, expired: 0 };
+async function reconcileStore(store, carts) {
   const oldest = new Date(Math.min(...carts.map(c => c.createdAt.toDate().getTime())));
-  const orders = await getPaidOrdersSince(oldest);
+  const orders = await getPaidOrdersSince(oldest, { store });
   // Pedidos que ya quedaron atribuidos a otro carrito: no se vuelven a contar.
   const claimedSnap = await getDb().collection(COLLECTION)
     .where('orderCreatedAt', '>=', oldest).get();
-  const claimed = new Set(claimedSnap.docs.map(d => String(d.data().orderId)));
+  const claimed = new Set(claimedSnap.docs.filter(d => (d.data().store ?? DEFAULT_STORE) === store).map(d => String(d.data().orderId)));
   const assigned = assignCartOrders(carts, orders, claimed);
 
   let purchased = 0, expired = 0;
@@ -64,7 +74,7 @@ async function doReconcile() {
       purchased++;
       const note = buildOwnerNote(order.owner_note, cart);
       if (note) {
-        await setOrderOwnerNote(order.id, note)
+        await setOrderOwnerNote(order.id, note, store)
           .then(() => { order.owner_note = note; })
           .catch(err => console.error(`[botCart] No se pudo poner la nota al pedido #${order.number}:`, err.response?.data ?? err.message));
       }
@@ -73,7 +83,7 @@ async function doReconcile() {
       expired++;
     }
   }
-  if (purchased || expired) console.log(`[botCart] Carritos: ${purchased} vendidos, ${expired} vencidos (de ${carts.length} pendientes)`);
+  if (purchased || expired) console.log(`[botCart] ${store}: carritos: ${purchased} vendidos, ${expired} vencidos (de ${carts.length} pendientes)`);
   return { pending: carts.length - purchased - expired, purchased, expired };
 }
 

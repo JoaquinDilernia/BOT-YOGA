@@ -1,5 +1,5 @@
 import { parseReasonMarker } from './escalationReasons.js';
-import { generateBotResponse, MAIL } from './claude.service.js';
+import { generateBotResponse, MAIL, MAIL_GATITOS } from './claude.service.js';
 import { REENVIO_TOOL, resendEntrada } from './reenvioEntrada.js';
 import { fixBrandEmails } from './mailGuard.js';
 import { endsWithQuestion } from './closeGuard.js';
@@ -22,7 +22,7 @@ import { getAllLabels, createLabel } from './label.service.js';
 import { getActiveAreas } from './area.service.js';
 import { getDb } from './firebase.service.js';
 import { toWaContactId } from './phone.js';
-import { findOrder, findOrdersByEmail, formatOrderStatus, getProductById, getPublishedProducts } from './tiendanube.service.js';
+import { findOrder, findOrdersByEmail, formatOrderStatus, getProductById, getPublishedProducts, configuredStores, normalizeStore, STORES } from './tiendanube.service.js';
 import { buildClases, filterClases, formatClases } from './clases.js';
 import { createCartLink } from './cart.js';
 import { withCartUtm } from './cartAttribution.js';
@@ -379,7 +379,7 @@ async function processIncomingMessageInternal(msg) {
   const { shouldClose: closeMarker, cleanText: textAfterClose } = parseCloseMarker(textAfterEscalation);
   const { labels: botLabels, newLabels: botNewLabels, cleanText: textAfterLabels } = parseLabelMarkers(textAfterClose);
   const { tags: botTags, newTags: botNewTags, cleanText: textAfterTags } = parseCustomerTagMarkers(textAfterLabels);
-  const { text: safeText, replaced: fakeEmails } = fixBrandEmails(textAfterTags, MAIL);
+  const { text: safeText, replaced: fakeEmails } = fixBrandEmails(textAfterTags, [MAIL, MAIL_GATITOS]);
   if (fakeEmails.length) console.warn(`[bot] Casilla inventada reemplazada para ${from}:`, fakeEmails);
   const cleanText = toWhatsAppBold(safeText);
   const shouldClose = closeMarker && !endsWithQuestion(cleanText);
@@ -460,26 +460,29 @@ async function processIncomingMessageInternal(msg) {
 // en vez de inyectarlas siempre en el prompt: solo cuando hace falta.
 export const CLASES_TOOL = {
   name: 'buscar_clases',
-  description: 'Consulta EN VIVO en la tienda online las próximas clases (fecha, lugar, horarios y lugares libres por horario, precio y link para comprar) y los otros productos de la tienda (gift cards). Sin filtros trae las próximas clases desde hoy.',
+  description: 'Consulta EN VIVO en la tienda online (de Yoga y Patitas o de Yoga y Gatitos, según tienda) las próximas clases (fecha, lugar, horarios y lugares libres por horario, precio y link para comprar) y los otros productos de la tienda (gift cards). Sin filtros trae las próximas clases desde hoy.',
   input_schema: {
     type: 'object',
     properties: {
+      tienda: { type: 'string', enum: ['perritos', 'gatitos'], description: 'perritos = Yoga y Patitas (yogaypatitas.com.ar), gatitos = Yoga y Gatitos (yogaygatitos.com.ar)' },
       desde: { type: 'string', description: 'Fecha mínima YYYY-MM-DD (opcional)' },
       hasta: { type: 'string', description: 'Fecha máxima YYYY-MM-DD (opcional)' },
       lugar: { type: 'string', description: 'Barrio o sede, ej "Palermo" (opcional)' },
     },
+    required: ['tienda'],
   },
 };
 
 // Arma el carrito, le suma las UTM del bot (Analytics / TiendaNube) y lo
 // registra para la estadística de carritos — si el registro falla, el link
 // se manda igual.
-async function buildAndRecordCart(productos, contactId) {
-  const result = await createCartLink(productos, getProductById);
+async function buildAndRecordCart(productos, contactId, tienda) {
+  const store = normalizeStore(tienda);
+  const result = await createCartLink(productos, id => getProductById(id, store));
   if (result.error) return result;
   const link = withCartUtm(result.link);
   if (contactId) {
-    await recordBotCart({ contactId, link, items: result.items, total: result.total })
+    await recordBotCart({ contactId, link, items: result.items, total: result.total, store })
       .catch(err => console.error('[bot] No se pudo registrar el carrito:', err.message));
   }
   return { link, detalle: result.detalle };
@@ -493,6 +496,7 @@ export const CART_TOOL = {
   input_schema: {
     type: 'object',
     properties: {
+      tienda: { type: 'string', enum: ['perritos', 'gatitos'], description: 'perritos = Yoga y Patitas (yogaypatitas.com.ar), gatitos = Yoga y Gatitos (yogaygatitos.com.ar)' },
       productos: {
         type: 'array',
         minItems: 1,
@@ -507,20 +511,21 @@ export const CART_TOOL = {
         },
       },
     },
-    required: ['productos'],
+    required: ['tienda', 'productos'],
   },
 };
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export async function runBotTool(name, input, { contactId = null } = {}) {
-  if (name === 'armar_carrito') return buildAndRecordCart(input?.productos, contactId);
-  if (name === 'reenviar_entrada') return resendEntrada(input?.numero_pedido);
+  if (name === 'armar_carrito') return buildAndRecordCart(input?.productos, contactId, input?.tienda);
+  if (name === 'reenviar_entrada') return resendEntrada(input?.numero_pedido, { tienda: normalizeStore(input?.tienda) });
   if (name !== 'buscar_clases') return { error: `Herramienta desconocida: ${name}` };
   const desde = DATE_RE.test(input?.desde ?? '') ? input.desde : undefined;
   const hasta = DATE_RE.test(input?.hasta ?? '') ? input.hasta : undefined;
-  const { clases, otros } = buildClases(await getPublishedProducts());
-  return { hoy: new Date().toLocaleDateString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }), resultado: formatClases(filterClases(clases, { desde, hasta, lugar: input?.lugar }), otros) };
+  const store = normalizeStore(input?.tienda);
+  const { clases, otros } = buildClases(await getPublishedProducts(store));
+  return { tienda: STORES[store].name, hoy: new Date().toLocaleDateString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }), resultado: formatClases(filterClases(clases, { desde, hasta, lugar: input?.lugar }), otros) };
 }
 
 /**
@@ -533,9 +538,9 @@ async function resolveOrderContext(text, customer, conversation = {}) {
   const trimmed = text.trim();
 
   if (trimmed.includes('@')) {
-    const tnOrders = await findOrdersByEmail(trimmed);
+    const tnOrders = await ordersByEmailAllStores(trimmed);
     if (tnOrders.length) {
-      const summary = tnOrders.map(o => formatOrderStatus(o)).filter(Boolean);
+      const summary = tnOrders.map(o => withStore(formatOrderStatus(o), o.__store)).filter(Boolean);
       return { orderInfo: summary, tnCustomer: tnOrders[0]?.customer ?? null };
     }
     return { orderInfo: null, tnCustomer: null };
@@ -594,12 +599,25 @@ function cachedOrderContext(conversation = {}) {
   }
 }
 
-async function searchOrderByRef(orderRef, email = null) {
-  const tnOrder = await findOrder(orderRef);
+// Dos tiendas (perritos y gatitos) con numeración propia: un mismo número puede
+// existir en las dos. Se busca en todas y se devuelven todos los que aparezcan,
+// cada uno con su tienda, para que el bot pregunte si hay dos.
+export const withStore = (info, store) => (info ? { tienda: store, ...info } : info);
 
-  if (tnOrder) {
-    console.log(`[bot] Pedido #${orderRef} encontrado en TiendaNube (TN id: ${tnOrder.id})`);
-    return { orderInfo: formatOrderStatus(tnOrder), tnCustomer: tnOrder.customer ?? null };
+async function ordersByEmailAllStores(email) {
+  const lists = await Promise.all(configuredStores().map(store =>
+    findOrdersByEmail(email, store).then(list => list.map(o => ({ ...o, __store: store }))).catch(() => [])));
+  return lists.flat();
+}
+
+async function searchOrderByRef(orderRef, email = null) {
+  const found = (await Promise.all(configuredStores().map(store =>
+    findOrder(orderRef, store).then(o => (o ? { ...o, __store: store } : null)).catch(() => null)))).filter(Boolean);
+
+  if (found.length) {
+    console.log(`[bot] Pedido #${orderRef} encontrado en TiendaNube: ${found.map(o => `${o.__store} (TN id ${o.id})`).join(', ')}`);
+    const infos = found.map(o => withStore(formatOrderStatus(o), o.__store));
+    return { orderInfo: infos.length === 1 ? infos[0] : infos, tnCustomer: found[0].customer ?? null };
   }
 
   // Último recurso: si ya sabemos el email del cliente en esta conversación,
@@ -607,11 +625,11 @@ async function searchOrderByRef(orderRef, email = null) {
   // paginación por número puede fallar en encontrar bajo tráfico alto.
   if (email) {
     console.log(`[bot] Pedido #${orderRef} no encontrado, reintentando por email conocido (${email})`);
-    const emailOrders = await findOrdersByEmail(email);
+    const emailOrders = await ordersByEmailAllStores(email);
     const match = emailOrders.find(o => String(o.number) === orderRef);
     if (match) {
-      console.log(`[bot] Pedido #${orderRef} encontrado vía email conocido`);
-      return { orderInfo: formatOrderStatus(match), tnCustomer: match.customer ?? null };
+      console.log(`[bot] Pedido #${orderRef} encontrado vía email conocido (${match.__store})`);
+      return { orderInfo: withStore(formatOrderStatus(match), match.__store), tnCustomer: match.customer ?? null };
     }
   }
 
